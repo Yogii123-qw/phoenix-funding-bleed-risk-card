@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phoenix Funding Bleed Risk Card</title>
+<meta name="description" content="Read-only risk terminal for Phoenix perpetuals on Solana. Funding cost per hour, liquidation distance, and order book slippage from live public mainnet data. No wallet needed.">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0f14'/%3E%3Cpath d='M8 22 L14 12 L18 17 L24 8' stroke='%234cc38a' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7"></rect><path d="M8 22 L14 12 L18 17 L24 8"></path></svg>
+    <div>
+      <p class="brand-name">Funding Bleed Risk Card</p>
+      <p class="brand-sub">Phoenix perpetuals on Solana, read-only</p>
+    </div>
+  </div>
+  <div class="topbar-actions">
+    <p class="freshness" id="freshness" role="status">Connecting to Phoenix mainnet</p>
+    <button type="button" class="ghost-btn" id="theme-toggle" aria-label="Switch color theme">Theme</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="panel controls" aria-labelledby="controls-title">
+    <h1 id="controls-title">What will this position cost to hold?</h1>
+    <p class="lede">Pick a market and a size. The card prices the hourly funding bleed, the distance to liquidation, and the slippage of entering against the live order book. No wallet, no account, no trade is placed.</p>
+
+    <form id="controls-form" novalidate>
+      <div class="field">
+        <label for="market">Market</label>
+        <select id="market" name="market" disabled>
+          <option>Loading markets</option>
+        </select>
+      </div>
+
+      <fieldset class="field">
+        <legend>Side</legend>
+        <div class="segmented" role="group" aria-label="Position side">
+          <button type="button" id="side-long" aria-pressed="true">Long</button>
+          <button type="button" id="side-short" aria-pressed="false">Short</button>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label for="notional">Position size (USDC notional)</label>
+        <input id="notional" name="notional" type="number" inputmode="decimal" min="1" step="any" value="10000">
+        <p class="field-error" id="notional-error" hidden></p>
+      </div>
+
+      <div class="field">
+        <label for="leverage">Leverage</label>
+        <div class="lev-row">
+          <input id="leverage" name="leverage" type="range" min="1" max="25" step="0.5" value="5">
+          <output id="leverage-out" for="leverage">5x</output>
+        </div>
+        <p class="field-note" id="leverage-note"></p>
+      </div>
+    </form>
+
+    <div class="share-row">
+      <button type="button" class="primary-btn" id="share-btn">Copy share link</button>
+      <p class="share-note" id="share-note" role="status"></p>
+    </div>
+
+    <div class="error-box" id="error-box" hidden>
+      <p id="error-text"></p>
+      <button type="button" class="ghost-btn" id="retry-btn">Retry now</button>
+    </div>
+  </section>
+
+  <section class="results" aria-label="Risk results">
+    <article class="panel card-main" aria-labelledby="card-title">
+      <div class="card-head">
+        <h2 id="card-title">Risk card</h2>
+        <p class="card-meta" id="card-meta">Waiting for live data</p>
+      </div>
+      <p class="position-line" id="position-line">-</p>
+      <dl class="stat-grid">
+        <div class="stat">
+          <dt>Mark price</dt>
+          <dd id="stat-mark">-</dd>
+        </div>
+        <div class="stat">
+          <dt>Margin required</dt>
+          <dd id="stat-margin">-</dd>
+        </div>
+        <div class="stat">
+          <dt>Position size</dt>
+          <dd id="stat-qty">-</dd>
+        </div>
+        <div class="stat">
+          <dt>Taker fee, one way</dt>
+          <dd id="stat-fee">-</dd>
+        </div>
+      </dl>
+    </article>
+
+    <article class="panel metric" aria-labelledby="funding-title">
+      <h2 id="funding-title">Funding bleed</h2>
+      <p class="metric-big" id="funding-hour">-</p>
+      <p class="metric-sub" id="funding-day">-</p>
+      <p class="metric-note" id="funding-note">Based on the last settled hourly rate. The daily figure repeats that rate 24 times. It is an extrapolation, not a prediction.</p>
+      <div class="funding-history" id="funding-history" aria-label="Last 24 settled hourly funding rates"></div>
+      <p class="metric-note" id="funding-range"></p>
+    </article>
+
+    <article class="panel metric" aria-labelledby="liq-title">
+      <h2 id="liq-title">Liquidation distance</h2>
+      <p class="metric-big" id="liq-price">-</p>
+      <p class="metric-sub" id="liq-distance">-</p>
+      <div class="liq-track" aria-hidden="true">
+        <div class="liq-fill" id="liq-fill"></div>
+      </div>
+      <p class="metric-note">Isolated single-position estimate from the Phoenix margin math, entry at the current mark. A cross-margin account moves with other positions, unsettled funding, and resting orders.</p>
+    </article>
+
+    <article class="panel metric" aria-labelledby="slip-title">
+      <h2 id="slip-title">Entry slippage</h2>
+      <p class="metric-big" id="slip-pct">-</p>
+      <p class="metric-sub" id="slip-detail">-</p>
+      <p class="metric-note" id="slip-note">Walk of the visible order book at this moment. A thin book can move before any real order fills.</p>
+      <div class="book" id="book" aria-label="Top of the order book"></div>
+    </article>
+  </section>
+</main>
+
+<footer class="footer">
+  <p>Data: public Phoenix mainnet API, refreshed in your browser. Funding settles hourly on Phoenix. This card is an estimate for planning, not financial advice, and it cannot place trades.</p>
+  <p><a href="https://docs.phoenix.trade/phoenix/margin-and-risk/margin-math" rel="noopener">Phoenix margin math</a> · <a href="https://docs.phoenix.trade/phoenix/margin-and-risk/funding-rate" rel="noopener">Phoenix funding</a></p>
+</footer>
+
+<noscript><p class="noscript">This card needs JavaScript to read live Phoenix market data. No data is shown without it, because stale or invented numbers would be worse than none.</p></noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

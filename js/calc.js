@@ -164,3 +164,39 @@ export function takerFee(notional, feeRate) {
   if (feeRate < 0) throw new RangeError("feeRate must not be negative");
   return notional * feeRate;
 }
+
+// Funding settles hourly. Refresh it on the regular poll when the
+// last fetch is a minute old or the next settlement time has passed,
+// so the header never calls an old settled rate live.
+export function fundingNeedsRefresh({ nowMs, lastFetchedAtMs, latestSettledSec }) {
+  requireFinite("nowMs", nowMs);
+  if (!lastFetchedAtMs) return true;
+  if (nowMs - lastFetchedAtMs >= 60000) return true;
+  if (Number.isFinite(latestSettledSec) && (latestSettledSec + 3600) * 1000 <= nowMs) return true;
+  return false;
+}
+
+// One scan line for the whole card. Descriptive only: it repeats the
+// three headline numbers and adds no safety judgment of its own.
+export function verdictLine({ fundingPerHour, liqDistancePct, slippagePct, fullyFilled }) {
+  requireFinite("fundingPerHour", fundingPerHour);
+  requireFinite("liqDistancePct", liqDistancePct);
+  const funding = fundingPerHour > 0 ? "pay funding" : fundingPerHour < 0 ? "receive funding" : "no funding cost at the last settled rate";
+  const liq = "liquidation estimate " + Math.abs(liqDistancePct).toFixed(2) + "% away";
+  const slip = slippagePct === null || slippagePct === undefined
+    ? "no visible book depth"
+    : "entry slippage " + slippagePct.toFixed(3) + "% vs mark" + (fullyFilled ? "" : " with a depth shortfall");
+  return "At this size: " + funding + ", " + liq + ", " + slip + ".";
+}
+
+// Text alternative for the funding chart: scale, range, and sign
+// meaning in words, so the chart is not tooltip-only.
+export function fundingChartSummary(points) {
+  if (!Array.isArray(points) || points.length === 0) throw new RangeError("funding points are missing");
+  const rates = points.map((p) => p.ratePercent);
+  rates.forEach((r) => requireFinite("ratePercent", r));
+  const maxAbs = Math.max(...rates.map((r) => Math.abs(r)));
+  return "Last " + points.length + " settled hours ranged from " + Math.min(...rates).toFixed(6) +
+    "% to " + Math.max(...rates).toFixed(6) + "% per hour. Scale: the tallest bar is " +
+    maxAbs.toFixed(6) + "% per hour and zero is the bottom line. Amber bars are negative rates, where shorts paid longs.";
+}

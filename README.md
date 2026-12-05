@@ -2,6 +2,10 @@
 
 A read-only risk terminal for Phoenix perpetuals on Solana. Enter a market, a side, a position size in USDC, and a leverage. The card answers three questions from live public mainnet data: what the position pays or receives in funding each hour, how far the mark price can move before the liquidation estimate, and what slippage entering against the visible order book would cost right now.
 
+It is built for a trader sizing a Phoenix position on Solana before opening it, when the entry screen shows leverage and size but not the hourly cost of holding the position.
+
+Phoenix markets live on Solana mainnet. The card reads public mainnet data with Solana slot stamps and hourly funding settlements, and it writes nothing to the chain. That is the reason it belongs on Solana: the venue, the data, and the funding clock are Solana-native.
+
 No wallet is connected and no trade can be placed. The page reads the public Phoenix API from the browser and does the math locally.
 
 ## Run it
@@ -32,7 +36,7 @@ Leverage is clamped to the maximum of the leverage tier that matches the positio
 
 ## Data and freshness
 
-All data comes from the public Phoenix mainnet API at `perp-api.phoenix.trade`: the market list with risk factors and leverage tiers, mark price with slot, the order book with slot, and hourly settled funding rates. The header shows the age of the last successful read and the Solana slot. Mark price and order book refresh every 15 seconds while the tab is visible. A 429 response is honored with its Retry-After delay. When a refresh fails, the last successful numbers stay on screen with a visible delay notice. Nothing is cached silently and no number is invented.
+All data comes from the public Phoenix mainnet API at `perp-api.phoenix.trade`: the market list with risk factors and leverage tiers, mark price with slot, the order book with slot, and hourly settled funding rates. The header shows the age of the last successful read and the Solana slot. Mark price and order book refresh every 15 seconds while the tab is visible. Funding refreshes on the same poll when the last funding fetch is a minute old or the next hourly settlement time has passed, so an old settled rate is never presented as live. A 429 response is honored with its Retry-After delay. When a refresh fails, the last successful numbers stay on screen with a visible delay notice. Nothing is cached silently and no number is invented.
 
 Share links encode market, side, notional, and leverage in the URL query, so a shared link restores the exact card against fresh data.
 

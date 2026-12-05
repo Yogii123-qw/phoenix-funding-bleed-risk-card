@@ -1,5 +1,5 @@
 import { fetchMarkets, fetchMarkPrice, fetchOrderbook, fetchFundingRates, ApiError } from "./api.js";
-import { fundingCost, marginRequired, clampLeverage, selectTier, liquidationEstimate, slippageWalk, takerFee } from "./calc.js";
+import { fundingCost, marginRequired, clampLeverage, selectTier, liquidationEstimate, slippageWalk, takerFee, fundingNeedsRefresh, verdictLine, fundingChartSummary } from "./calc.js";
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -19,6 +19,7 @@ const els = {
   freshness: $("freshness"),
   cardMeta: $("card-meta"),
   positionLine: $("position-line"),
+  verdict: $("verdict"),
   statMark: $("stat-mark"),
   statMargin: $("stat-margin"),
   statQty: $("stat-qty"),
@@ -55,6 +56,8 @@ const state = {
   pollTimer: null,
   backoffUntil: 0,
   loading: false,
+  queuedRefresh: false,
+  fundingFetchedAt: null,
 };
 
 const usd = (v, digits = 2) =>
@@ -105,6 +108,9 @@ function clearError() {
 }
 
 function updateFreshness() {
+  const waitMs = state.backoffUntil - Date.now();
+  els.retryBtn.disabled = waitMs > 0;
+  els.retryBtn.textContent = waitMs > 0 ? "Retry in " + Math.ceil(waitMs / 1000) + "s" : "Retry now";
   if (!state.fetchedAt) return;
   const ageSec = Math.max(0, Math.round((Date.now() - state.fetchedAt) / 1000));
   const slotText = state.slot ? " · slot " + state.slot.toLocaleString("en-US") : "";
@@ -127,10 +133,9 @@ function renderFundingHistory(points) {
       return bar;
     }),
   );
-  const rates = last.map((p) => p.ratePercent);
-  els.fundingRange.textContent =
-    "Last " + last.length + " settled hours ranged from " + Math.min(...rates).toFixed(6) +
-    "% to " + Math.max(...rates).toFixed(6) + "% per hour. Amber bars are negative rates, shorts paid longs.";
+  const summary = fundingChartSummary(last);
+  els.fundingRange.textContent = summary;
+  els.fundingHistory.setAttribute("aria-label", summary);
 }
 
 function renderBook(book) {
@@ -141,7 +146,7 @@ function renderBook(book) {
   for (const [price, size] of bids) rows.push(["bid", price, size]);
   const table = document.createElement("table");
   const head = document.createElement("tr");
-  for (const label of ["Side", "Price (USD)", "Size"]) {
+  for (const label of ["Side", "Price (USD)", "Size (" + (state.market ? state.market.symbol : "base") + ")"]) {
     const th = document.createElement("th");
     th.textContent = label;
     head.append(th);
@@ -180,7 +185,7 @@ function render() {
 
   els.cardMeta.textContent =
     market.symbol + " perp · maintenance factor " + num(market.maintenanceFactor * 100, 0) +
-    "% of initial margin · taker fee " + num(market.takerFee * 100, 3) + "%";
+    "% of initial margin at the tier maximum leverage · taker fee " + num(market.takerFee * 100, 3) + "%";
   els.positionLine.textContent =
     (state.side === "long" ? "Long " : "Short ") + usd(notional, 0) + " of " + market.symbol +
     " at " + num(leverage, 1) + "x, entry at mark";
@@ -243,25 +248,44 @@ function render() {
     ? "Snapshot walk of the visible book at this moment. A thin book can move before any real order fills."
     : "Visible depth fills only " + num(walk.filledQty, 4) + " of " + num(qty, 4) + " " + market.symbol +
       ". The shortfall is not extrapolated. Reduce the size or expect to move the book.";
+  els.verdict.textContent = verdictLine({
+    fundingPerHour: fc.perHour,
+    liqDistancePct: liq.distancePct,
+    slippagePct: walk.slippagePct,
+    fullyFilled: walk.fullyFilled,
+  });
   renderBook(book);
   updateFreshness();
 }
 
 async function refresh({ fundingToo = false } = {}) {
-  if (state.loading || !state.market) return;
+  if (!state.market) return;
+  if (state.loading) {
+    // A market switch during a refresh queues an immediate follow-up
+    // instead of waiting for the next poll.
+    state.queuedRefresh = true;
+    return;
+  }
   if (Date.now() < state.backoffUntil) return;
   state.loading = true;
   try {
     const symbol = state.market.symbol;
+    const latestSettledSec = state.funding ? state.funding[state.funding.length - 1].timestamp : null;
+    const needFunding = fundingToo || !state.funding || fundingNeedsRefresh({
+      nowMs: Date.now(),
+      lastFetchedAtMs: state.fundingFetchedAt,
+      latestSettledSec,
+    });
     const [mark, book, funding] = await Promise.all([
       fetchMarkPrice(symbol),
       fetchOrderbook(symbol),
-      fundingToo || !state.funding ? fetchFundingRates(symbol) : Promise.resolve(state.funding),
+      needFunding ? fetchFundingRates(symbol) : Promise.resolve(state.funding),
     ]);
     if (!state.market || state.market.symbol !== symbol) return;
     state.mark = mark;
     state.book = book;
     state.funding = funding;
+    if (needFunding) state.fundingFetchedAt = Date.now();
     state.slot = book.slot ?? mark.slot;
     state.fetchedAt = Date.now();
     clearError();
@@ -277,6 +301,10 @@ async function refresh({ fundingToo = false } = {}) {
     }
   } finally {
     state.loading = false;
+    if (state.queuedRefresh) {
+      state.queuedRefresh = false;
+      refresh({ fundingToo: true });
+    }
   }
 }
 
@@ -294,6 +322,7 @@ async function selectMarket(symbol) {
   state.mark = null;
   state.book = null;
   state.funding = null;
+  state.fundingFetchedAt = null;
   state.fetchedAt = null;
   els.freshness.textContent = "Loading " + market.symbol + " from Phoenix mainnet";
   els.freshness.className = "freshness";
@@ -351,7 +380,14 @@ els.sideLong.addEventListener("click", () => { setSide("long"); writeUrlState();
 els.sideShort.addEventListener("click", () => { setSide("short"); writeUrlState(); render(); });
 els.notional.addEventListener("input", onInputsChanged);
 els.leverage.addEventListener("input", onInputsChanged);
-els.retryBtn.addEventListener("click", () => { state.backoffUntil = 0; refresh({ fundingToo: true }); });
+els.retryBtn.addEventListener("click", () => {
+  const waitMs = state.backoffUntil - Date.now();
+  if (waitMs > 0) {
+    els.errorText.textContent = "Phoenix API rate limit reached. Retry in " + Math.ceil(waitMs / 1000) + " seconds. Numbers below are the last successful read.";
+    return;
+  }
+  refresh({ fundingToo: true });
+});
 els.shareBtn.addEventListener("click", async () => {
   writeUrlState();
   try {

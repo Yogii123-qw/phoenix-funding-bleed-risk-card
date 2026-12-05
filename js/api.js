@@ -100,22 +100,25 @@ export function parseMarkPrice(payload) {
   return { price, slot: num(payload.slot) ?? num(payload.markPrice.slot) };
 }
 
-function parseLevels(levels) {
+// Levels are returned best first (bids descending, asks ascending)
+// with duplicate prices merged, so the slippage walk never depends
+// on the API keeping that order for us.
+function parseLevels(levels, descending) {
   if (!Array.isArray(levels)) return [];
-  const out = [];
+  const byPrice = new Map();
   for (const level of levels) {
     if (!Array.isArray(level) || level.length < 2) continue;
     const price = num(level[0]);
     const size = num(level[1]);
-    if (price > 0 && size > 0) out.push([price, size]);
+    if (price > 0 && size > 0) byPrice.set(price, (byPrice.get(price) ?? 0) + size);
   }
-  return out;
+  return [...byPrice.entries()].sort((a, b) => (descending ? b[0] - a[0] : a[0] - b[0]));
 }
 
 export function parseOrderbook(payload) {
   if (!payload || typeof payload !== "object") throw new ApiError("Order book has an unexpected shape.");
-  const bids = parseLevels(payload.bids);
-  const asks = parseLevels(payload.asks);
+  const bids = parseLevels(payload.bids, true);
+  const asks = parseLevels(payload.asks, false);
   if (bids.length === 0 && asks.length === 0) throw new ApiError("Order book is empty.");
   return { bids, asks, slot: num(payload.slot), mid: num(payload.mid) };
 }

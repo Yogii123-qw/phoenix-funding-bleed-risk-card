@@ -8,6 +8,9 @@ import {
   liquidationEstimate,
   slippageWalk,
   takerFee,
+  fundingNeedsRefresh,
+  verdictLine,
+  fundingChartSummary,
 } from "../js/calc.js";
 
 const close = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
@@ -161,4 +164,41 @@ test("zero and negative inputs are rejected", () => {
   assert.throws(() => slippageWalk({ levels: [], qtyBase: 0, mark: 100, side: "long" }), RangeError);
   assert.throws(() => clampLeverage(0, 25), RangeError);
   assert.throws(() => takerFee(100, -0.1), RangeError);
+});
+
+// Funding freshness: a minute-old fetch or a passed settlement
+// boundary both force a refresh on the regular poll.
+test("funding refresh when fetch is a minute old", () => {
+  assert.equal(fundingNeedsRefresh({ nowMs: 120000, lastFetchedAtMs: 1000, latestSettledSec: 100 }), true);
+  assert.equal(fundingNeedsRefresh({ nowMs: 30000, lastFetchedAtMs: 1000, latestSettledSec: 100 }), false);
+  assert.equal(fundingNeedsRefresh({ nowMs: 30000, lastFetchedAtMs: null, latestSettledSec: null }), true);
+});
+
+test("funding refresh when next settlement has passed", () => {
+  const settled = 1000000;
+  assert.equal(
+    fundingNeedsRefresh({ nowMs: (settled + 3600) * 1000, lastFetchedAtMs: (settled + 3590) * 1000, latestSettledSec: settled }),
+    true,
+  );
+});
+
+test("verdict line repeats headline numbers without a safety claim", () => {
+  const line = verdictLine({ fundingPerHour: 1.2, liqDistancePct: -18.5, slippagePct: 0.04, fullyFilled: true });
+  assert.match(line, /pay funding/);
+  assert.match(line, /18\.50% away/);
+  assert.match(line, /0\.040% vs mark/);
+  assert.doesNotMatch(line, /safe|green|low risk/i);
+  const short = verdictLine({ fundingPerHour: -1, liqDistancePct: 20, slippagePct: null, fullyFilled: false });
+  assert.match(short, /receive funding/);
+  assert.match(short, /no visible book depth/);
+});
+
+test("funding chart summary carries scale and sign meaning", () => {
+  const s = fundingChartSummary([
+    { timestamp: 1, ratePercent: -0.002 },
+    { timestamp: 2, ratePercent: 0.001 },
+  ]);
+  assert.match(s, /tallest bar is 0\.002000% per hour/);
+  assert.match(s, /zero is the bottom line/);
+  assert.match(s, /shorts paid longs/);
 });

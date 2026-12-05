@@ -69,3 +69,13 @@ test("parseFundingRates sorts and parses string percents", () => {
 test("parseFundingRates rejects empty payload", () => {
   assert.throws(() => parseFundingRates({ rates: [] }), ApiError);
 });
+
+test("parseOrderbook sorts best first and merges duplicate prices", () => {
+  const out = parseOrderbook({
+    slot: 9,
+    bids: [[10, 1], [12, 2], [10, 3], [11, 1]],
+    asks: [[15, 1], [13, 2], [13, 1], [14, 1]],
+  });
+  assert.deepEqual(out.bids, [[12, 2], [11, 1], [10, 4]]);
+  assert.deepEqual(out.asks, [[13, 3], [14, 1], [15, 1]]);
+});

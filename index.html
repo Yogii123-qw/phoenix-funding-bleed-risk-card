@@ -18,7 +18,7 @@
     </div>
   </div>
   <div class="topbar-actions">
-    <p class="freshness" id="freshness" role="status">Connecting to Phoenix mainnet</p>
+    <p class="freshness" id="freshness" aria-live="off">Connecting to Phoenix mainnet</p>
     <button type="button" class="ghost-btn" id="theme-toggle" aria-label="Switch color theme">Theme</button>
   </div>
 </header>
@@ -26,7 +26,7 @@
 <main class="layout">
   <section class="panel controls" aria-labelledby="controls-title">
     <h1 id="controls-title">What will this position cost to hold?</h1>
-    <p class="lede">Pick a market and a size. The card prices the hourly funding bleed, the distance to liquidation, and the slippage of entering against the live order book. No wallet, no account, no trade is placed.</p>
+    <p class="lede">Built for a trader sizing a Phoenix position on Solana before opening it. Pick a market and a size. The card prices the hourly funding bleed, the distance to liquidation, and the slippage of entering against the live order book. No wallet, no account, no trade is placed.</p>
 
     <form id="controls-form" novalidate>
       <div class="field">
@@ -46,7 +46,7 @@
 
       <div class="field">
         <label for="notional">Position size (USDC notional)</label>
-        <input id="notional" name="notional" type="number" inputmode="decimal" min="1" step="any" value="10000">
+        <input id="notional" name="notional" type="number" inputmode="decimal" min="1" step="any" value="10000" aria-describedby="notional-error">
         <p class="field-error" id="notional-error" hidden></p>
       </div>
 
@@ -65,7 +65,7 @@
       <p class="share-note" id="share-note" role="status"></p>
     </div>
 
-    <div class="error-box" id="error-box" hidden>
+    <div class="error-box" id="error-box" role="alert" hidden>
       <p id="error-text"></p>
       <button type="button" class="ghost-btn" id="retry-btn">Retry now</button>
     </div>
@@ -78,6 +78,7 @@
         <p class="card-meta" id="card-meta">Waiting for live data</p>
       </div>
       <p class="position-line" id="position-line">-</p>
+      <p class="verdict" id="verdict">-</p>
       <dl class="stat-grid">
         <div class="stat">
           <dt>Mark price</dt>
@@ -103,7 +104,7 @@
       <p class="metric-big" id="funding-hour">-</p>
       <p class="metric-sub" id="funding-day">-</p>
       <p class="metric-note" id="funding-note">Based on the last settled hourly rate. The daily figure repeats that rate 24 times. It is an extrapolation, not a prediction.</p>
-      <div class="funding-history" id="funding-history" aria-label="Last 24 settled hourly funding rates"></div>
+      <div class="funding-history" id="funding-history" role="img" aria-label="Last 24 settled hourly funding rates"></div>
       <p class="metric-note" id="funding-range"></p>
     </article>
 
@@ -114,7 +115,7 @@
       <div class="liq-track" aria-hidden="true">
         <div class="liq-fill" id="liq-fill"></div>
       </div>
-      <p class="metric-note">Isolated single-position estimate from the Phoenix margin math, entry at the current mark. A cross-margin account moves with other positions, unsettled funding, and resting orders.</p>
+      <p class="metric-note">Isolated single-position estimate from the Phoenix margin math, entry at the current mark. A cross-margin account moves with other positions, unsettled funding, and resting orders. Bar scale: full at 0% distance, empty at 100% or more. The text distance is the source.</p>
     </article>
 
     <article class="panel metric" aria-labelledby="slip-title">
@@ -128,6 +129,7 @@
 </main>
 
 <footer class="footer">
+  <p>Why Solana: Phoenix markets live on Solana mainnet, so this card reads public mainnet data with Solana slot stamps and hourly funding settlements. It writes nothing to the chain.</p>
   <p>Data: public Phoenix mainnet API, refreshed in your browser. Funding settles hourly on Phoenix. This card is an estimate for planning, not financial advice, and it cannot place trades.</p>
   <p><a href="https://docs.phoenix.trade/phoenix/margin-and-risk/margin-math" rel="noopener">Phoenix margin math</a> · <a href="https://docs.phoenix.trade/phoenix/margin-and-risk/funding-rate" rel="noopener">Phoenix funding</a></p>
 </footer>
